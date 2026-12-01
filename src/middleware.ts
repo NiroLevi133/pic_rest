@@ -4,7 +4,9 @@ import { verifySessionToken } from '@/lib/session';
 
 const PUBLIC_PATHS = ['/login', '/api/auth/login', '/api/generate-callback', '/api/images/', '/api/dish-images/', '/d/',
   // Public photo store (src/shop) and its API
-  '/shop', '/api/shop/'];
+  '/shop', '/api/shop/',
+  // Keep-alive ping from GitHub Actions (SELECT 1, no data) — must work without a session
+  '/api/keepalive'];
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
