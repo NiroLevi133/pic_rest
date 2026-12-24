@@ -4,7 +4,10 @@ import { mediaScope } from '@/lib/media-scope';
 import { STYLE_PRESETS, getPreset } from '@/lib/style-presets';
 import { QUOTE_STATUSES } from '@/lib/quotes';
 import { GET as customersGET, POST as customersPOST } from '@/app/api/customers/route';
+import { PATCH as customerPATCH } from '@/app/api/customers/[id]/route';
 import { CUSTOMER_STATUSES } from '@/lib/customers';
+
+const CUSTOMER_FIELDS = ['name', 'phone', 'email', 'taxId', 'address', 'notes', 'status'] as const;
 import { GET as quotesGET, POST as quotesPOST } from '@/app/api/quotes/route';
 import { GET as quoteGET, PATCH as quotePATCH } from '@/app/api/quotes/[id]/route';
 import { POST as quoteStatusPOST } from '@/app/api/quotes/[id]/status/route';
@@ -168,11 +171,41 @@ export const TOOLS: Tool[] = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     run: async (args, ctx) => {
       const body: Record<string, string> = {};
-      for (const k of ['name', 'phone', 'email', 'taxId', 'address', 'notes', 'status'] as const) {
+      for (const k of CUSTOMER_FIELDS) {
         const v = str(args[k]);
         if (v !== undefined) body[k] = v;
       }
       return textResult(await call(ctx, customersPOST, { method: 'POST', path: '/api/customers', body }));
+    },
+  },
+  {
+    name: 'update_customer',
+    title: 'עדכון לקוח',
+    description: 'Update an existing customer (get the id from search_customers). Send only the fields to change; an empty string clears an optional field (name can\'t be empty). Returns the updated customer. Business users only.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Customer id' },
+        name: { type: 'string' },
+        phone: { type: 'string' },
+        email: { type: 'string' },
+        taxId: { type: 'string', description: 'ח.פ / ע.מ / ת.ז' },
+        address: { type: 'string' },
+        notes: { type: 'string' },
+        status: { type: 'string', enum: [...CUSTOMER_STATUSES] },
+      },
+      required: ['id'],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    run: async (args, ctx) => {
+      const id = str(args.id);
+      if (!id) throw new ToolError('id is required');
+      const body: Record<string, string> = {};
+      for (const k of CUSTOMER_FIELDS) {
+        if (typeof args[k] === 'string') body[k] = args[k] as string;
+      }
+      if (Object.keys(body).length === 0) throw new ToolError('Nothing to update: send at least one field (name, phone, email, taxId, address, notes, status)');
+      return textResult(await call(ctx, customerPATCH, { method: 'PATCH', path: `/api/customers/${id}`, params: { id }, body }));
     },
   },
   {
