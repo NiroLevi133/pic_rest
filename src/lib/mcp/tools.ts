@@ -3,7 +3,8 @@ import type { SessionUser } from '@/lib/auth';
 import { mediaScope } from '@/lib/media-scope';
 import { STYLE_PRESETS, getPreset } from '@/lib/style-presets';
 import { QUOTE_STATUSES } from '@/lib/quotes';
-import { GET as customersGET } from '@/app/api/customers/route';
+import { GET as customersGET, POST as customersPOST } from '@/app/api/customers/route';
+import { CUSTOMER_STATUSES } from '@/lib/customers';
 import { GET as quotesGET, POST as quotesPOST } from '@/app/api/quotes/route';
 import { GET as quoteGET, PATCH as quotePATCH } from '@/app/api/quotes/[id]/route';
 import { POST as quoteStatusPOST } from '@/app/api/quotes/[id]/status/route';
@@ -146,6 +147,33 @@ export const TOOLS: Tool[] = [
     run: async (args, ctx) => textResult(await call(ctx, customersGET, {
       path: '/api/customers', query: { q: str(args.q), limit: Math.min(Number(args.limit) || 20, 100) },
     })),
+  },
+  {
+    name: 'create_customer',
+    title: 'הוספת לקוח',
+    description: 'Add a new customer. Run search_customers first so you don\'t create a duplicate. Returns the customer; its id is the customerId for create_quote. Phone: Israeli or international digits; taxId: 5–9 digits. Business users only.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Customer / business name (required)' },
+        phone: { type: 'string' },
+        email: { type: 'string' },
+        taxId: { type: 'string', description: 'ח.פ / ע.מ / ת.ז' },
+        address: { type: 'string' },
+        notes: { type: 'string' },
+        status: { type: 'string', enum: [...CUSTOMER_STATUSES], default: 'LEAD' },
+      },
+      required: ['name'],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    run: async (args, ctx) => {
+      const body: Record<string, string> = {};
+      for (const k of ['name', 'phone', 'email', 'taxId', 'address', 'notes', 'status'] as const) {
+        const v = str(args[k]);
+        if (v !== undefined) body[k] = v;
+      }
+      return textResult(await call(ctx, customersPOST, { method: 'POST', path: '/api/customers', body }));
+    },
   },
   {
     name: 'list_quotes',

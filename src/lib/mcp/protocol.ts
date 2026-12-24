@@ -10,7 +10,7 @@ export const INSTRUCTIONS = [
   'מערכת ניהול העסק של NIRO BAR: הצעות מחיר, גלריית תמונות, סטודיו AI ונתוני הדשבורד.',
   'All money values are integer agorot (₪1 = 100). Dates are yyyy-mm-dd.',
   'Image generation is asynchronous: generate_image / generate_images_batch return jobIds; poll get_generation_jobs until status is DONE or FAILED (usually 20-60 seconds), then use get_image with the imageId.',
-  'To create a quote you need a customerId: find it with search_customers.',
+  'To create a quote you need a customerId: find it with search_customers, or add a new customer with create_customer (search first to avoid duplicates).',
 ].join('\n');
 
 export type JsonSchema = Record<string, unknown>;

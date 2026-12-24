@@ -33,9 +33,14 @@ export async function callRoute<T = unknown>(handler: RouteHandler, call: RouteC
   });
 
   const res = await handler(req, { params: call.params ?? {} });
-  const json = await res.json().catch(() => null) as { success?: boolean; data?: T; error?: string; issues?: unknown } | null;
+  const json = await res.json().catch(() => null) as { success?: boolean; data?: T; error?: string; issues?: unknown; fields?: unknown } | null;
   if (!res.ok || !json || json.success === false) {
-    const issues = Array.isArray(json?.issues) && json.issues.length ? `\n${json.issues.join('\n')}` : '';
+    const lines = Array.isArray(json?.issues) ? json.issues.map(String) : [];
+    // Field-level validation errors ({ phone: 'מספר טלפון לא תקין' }) tell the agent what to fix.
+    if (json?.fields && typeof json.fields === 'object') {
+      for (const [k, v] of Object.entries(json.fields as Record<string, unknown>)) lines.push(`${k}: ${String(v)}`);
+    }
+    const issues = lines.length ? `\n${lines.join('\n')}` : '';
     const generic = !json?.error || json.error === 'Unauthorized' || json.error === 'Forbidden';
     const message = res.status === 403 && generic ? 'אין למשתמש של המפתח הרשאה לפעולה הזו (Forbidden)'
       : res.status === 401 && generic ? 'המפתח לא תקף (Unauthorized)'

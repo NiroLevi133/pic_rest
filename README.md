@@ -84,7 +84,7 @@ claude mcp add --transport http pic-rest https://<האתר>/api/mcp --header "Au
 
 | תחום | כלים |
 |---|---|
-| הצעות מחיר | `search_customers`, `list_quotes`, `get_quote`, `create_quote`, `update_quote` (טיוטות בלבד), `set_quote_status`, `share_quote` |
+| הצעות מחיר | `search_customers`, `create_customer`, `list_quotes`, `get_quote`, `create_quote`, `update_quote` (טיוטות בלבד), `set_quote_status`, `share_quote` |
 | תמונות | `list_images`, `get_image` |
 | גנרוט | `list_styles`, `generate_image` (בודד), `generate_images_batch` (מרובה, עד 10), `get_generation_jobs` |
 | נתונים | `get_dashboard` |
