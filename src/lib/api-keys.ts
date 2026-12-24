@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { prisma } from './prisma';
+import { isOwnerPhone } from './owner';
 
 /**
  * Personal API keys for agents (MCP at /api/mcp, and every REST route via
@@ -40,14 +41,18 @@ const CACHE_TTL_MS = 60_000;
 const cache = new Map<string, { userId: string | null; expires: number }>();
 const lastTouched = new Map<string, number>();
 
-/** Resolve a key to its user; null for unknown or revoked keys. */
+/** Resolve a key to its user; null for unknown or revoked keys, or keys of anyone but the owner. */
 export async function userIdFromApiKey(key: string): Promise<string | null> {
   const hash = hashApiKey(key);
   const hit = cache.get(hash);
   if (hit && hit.expires > Date.now()) return hit.userId;
 
-  const row = await prisma.apiKey.findUnique({ where: { keyHash: hash }, select: { id: true, userId: true, revokedAt: true } });
-  const userId = row && !row.revokedAt ? row.userId : null;
+  const row = await prisma.apiKey.findUnique({
+    where: { keyHash: hash },
+    select: { id: true, userId: true, revokedAt: true, user: { select: { phone: true } } },
+  });
+  // Keys work only for the account owner (OWNER_PHONE).
+  const userId = row && !row.revokedAt && isOwnerPhone(row.user.phone) ? row.userId : null;
   cache.set(hash, { userId, expires: Date.now() + CACHE_TTL_MS });
 
   if (row && userId && (lastTouched.get(row.id) ?? 0) < Date.now() - TOUCH_EVERY_MS) {

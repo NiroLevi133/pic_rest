@@ -21,3 +21,15 @@ describe('api keys', () => {
     expect(bearerApiKey(null)).toBeNull();
   });
 });
+
+describe('owner-only access', async () => {
+  const { isOwnerPhone } = await import('./owner');
+  it('matches only the OWNER_PHONE user, ignoring formatting', () => {
+    process.env.OWNER_PHONE = '050-123-4567';
+    expect(isOwnerPhone('0501234567')).toBe(true);
+    expect(isOwnerPhone('0509999999')).toBe(false);
+    expect(isOwnerPhone(null)).toBe(false);
+    process.env.OWNER_PHONE = '';
+    expect(isOwnerPhone('0501234567')).toBe(false);
+  });
+});

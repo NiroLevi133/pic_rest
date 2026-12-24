@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from './prisma';
 import { verifySessionToken } from './session';
 import { bearerApiKey, userIdFromApiKey } from './api-keys';
+export { isOwnerPhone } from './owner';
 
 import { SESSION_COOKIE } from './constants';
 export { SESSION_COOKIE };

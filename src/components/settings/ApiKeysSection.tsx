@@ -42,11 +42,14 @@ export default function ApiKeysSection() {
   const [creating, setCreating] = useState(false);
   const [newKey, setNewKey] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [hidden, setHidden] = useState(false);
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const mcpUrl = `${origin}/api/mcp`;
 
   async function load() {
-    const d = await fetch('/api/settings/api-keys').then((r) => r.json()).catch(() => null);
+    const res = await fetch('/api/settings/api-keys').catch(() => null);
+    if (res?.status === 403) { setHidden(true); return; } // only the account owner connects agents
+    const d = await res?.json().catch(() => null);
     if (d?.success) setKeys(d.data);
     else setError(d?.error ?? 'טעינת המפתחות נכשלה');
   }
@@ -73,6 +76,7 @@ export default function ApiKeysSection() {
   }
 
   const shownKey = newKey ?? 'pr_…';
+  if (hidden) return null;
 
   return (
     <section className="card space-y-4">
