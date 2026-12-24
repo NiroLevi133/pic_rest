@@ -7,6 +7,7 @@ import { Building2, CheckCircle, Download, Eye, EyeOff, Loader2, LogOut, Save, S
 import type { SafeSettings, AppSettings, LLMProvider } from '@/lib/types';
 import { useCurrentUser, hasBusinessAccess } from '@/components/CurrentUser';
 import BusinessProfileForm from '@/components/business/BusinessProfileForm';
+import ApiKeysSection from '@/components/settings/ApiKeysSection';
 import Tabs from '@/components/ui/Tabs';
 import Spinner, { ErrorBox } from '@/components/ui/Spinner';
 
@@ -178,6 +179,8 @@ function Account() {
           <p className="text-xs text-[var(--text-muted)]">הייצוא כולל פרטי עסק, לקוחות, הצעות, קבלות ויומן פעולות — לגיבוי או להעברה לרואה החשבון.</p>
         </section>
       )}
+
+      <ApiKeysSection />
 
       <button type="button" onClick={logout} className="btn-secondary text-[var(--error)]"><LogOut className="w-4 h-4" /> יציאה מהמערכת</button>
     </div>

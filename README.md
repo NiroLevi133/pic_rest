@@ -68,3 +68,25 @@ npm run build
 - `OWNER`: הכול, כולל מפתחות AI, משתמשים וייצוא.
 - `MEMBER`: מודולים עסקיים.
 - `STUDIO_ONLY`: סטודיו וגלריה (רק התמונות שלו).
+
+## חיבור סוכנים (MCP)
+
+`/api/mcp` הוא שרת MCP (Streamable HTTP, stateless) שדרכו סוכן AI עובד בשם משתמש, עם אותן הרשאות שיש לו באתר.
+
+1. **הגדרות → חשבון → חיבור סוכנים** → "מפתח חדש". המפתח (`pr_…`) מוצג פעם אחת; נשמר רק ה-hash שלו. אפשר לבטל מפתח באותו מסך.
+2. חיבור:
+
+```bash
+claude mcp add --transport http pic-rest https://<האתר>/api/mcp --header "Authorization: Bearer pr_…"
+```
+
+ב-Cursor / `mcp.json`: `{ "mcpServers": { "pic-rest": { "url": "https://<האתר>/api/mcp", "headers": { "Authorization": "Bearer pr_…" } } } }`
+
+| תחום | כלים |
+|---|---|
+| הצעות מחיר | `search_customers`, `list_quotes`, `get_quote`, `create_quote`, `update_quote` (טיוטות בלבד), `set_quote_status`, `share_quote` |
+| תמונות | `list_images`, `get_image` |
+| גנרוט | `list_styles`, `generate_image` (בודד), `generate_images_batch` (מרובה, עד 10), `get_generation_jobs` |
+| נתונים | `get_dashboard` |
+
+הכלים קוראים ל-API routes הקיימים (`src/lib/mcp/tools.ts`), כך שהרשאות, בדיקות, מכסת תמונות ויומן הפעולות זהים לאתר. אותו מפתח עובד גם מול ה-REST API ישירות (`Authorization: Bearer …`). כסף במספרים שלמים של אגורות.

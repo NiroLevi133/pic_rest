@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from './prisma';
 import { verifySessionToken } from './session';
+import { bearerApiKey, userIdFromApiKey } from './api-keys';
 
 import { SESSION_COOKIE } from './constants';
 export { SESSION_COOKIE };
@@ -27,9 +28,20 @@ export async function getUserId(): Promise<string | null> {
   return verifySessionToken(cookieStore.get(SESSION_COOKIE)?.value);
 }
 
-/** Get userId from the signed session cookie of a request (API routes). */
+/**
+ * Get userId of a request (API routes): the signed session cookie, or else a
+ * personal API key sent as `Authorization: Bearer pr_…` (agents / MCP).
+ */
 export async function getUserIdFromRequest(req: NextRequest): Promise<string | null> {
-  return verifySessionToken(req.cookies.get(SESSION_COOKIE)?.value);
+  const fromCookie = await verifySessionToken(req.cookies.get(SESSION_COOKIE)?.value);
+  if (fromCookie) return fromCookie;
+  const key = bearerApiKey(req.headers.get('authorization'));
+  return key ? userIdFromApiKey(key) : null;
+}
+
+/** True when the request is authenticated by an API key rather than a browser session. */
+export function isApiKeyRequest(req: NextRequest): boolean {
+  return !req.cookies.get(SESSION_COOKIE)?.value && bearerApiKey(req.headers.get('authorization')) !== null;
 }
 
 // Short-lived per-instance cache: every API call needs the user's role, and each

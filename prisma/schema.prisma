@@ -32,6 +32,23 @@ model User {
   menus                 Menu[]
   generationJobs        GenerationJob[]
   mediaAssets           MediaAsset[]
+  apiKeys               ApiKey[]
+}
+
+/// Personal API keys for agents (MCP at /api/mcp and the REST API). Only the SHA-256 of the key is stored.
+model ApiKey {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  keyHash    String    @unique
+  /// First characters of the key, to recognise it in the list
+  prefix     String
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+
+  @@index([userId])
 }
 
 model Menu {

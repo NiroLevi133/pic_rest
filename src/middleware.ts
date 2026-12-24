@@ -6,7 +6,9 @@ const PUBLIC_PATHS = ['/login', '/api/auth/login', '/api/generate-callback', '/a
   // Public photo store (src/shop) and its API
   '/shop', '/api/shop/',
   // Keep-alive ping from GitHub Actions (SELECT 1, no data) — must work without a session
-  '/api/keepalive'];
+  '/api/keepalive',
+  // MCP for agents — authenticates with an API key and answers 401 itself
+  '/api/mcp'];
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
@@ -16,6 +18,11 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith('/_next') ||
     pathname.startsWith('/favicon')
   ) {
+    return NextResponse.next();
+  }
+
+  // Agents send a personal API key; the route checks it (this Edge middleware has no DB).
+  if (pathname.startsWith('/api/') && /^Bearer\s+pr_/i.test(req.headers.get('authorization') ?? '')) {
     return NextResponse.next();
   }
 
