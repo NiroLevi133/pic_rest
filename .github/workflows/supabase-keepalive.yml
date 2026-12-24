@@ -1,7 +1,8 @@
 name: Supabase keep-alive
 
 # Supabase pauses free-tier projects after ~7 days without activity.
-# Ping the app's /api/keepalive (runs SELECT 1 on the DB) every 8 hours.
+# Run a real query (SELECT 1) directly against the database every 8 hours.
+# Talks to the DB directly, so it works regardless of the app's deploy state.
 on:
   schedule:
     - cron: '17 */8 * * *'
@@ -12,9 +13,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Ping database via app
+      - name: Ping database
         env:
-          APP_URL: ${{ secrets.APP_URL }}
+          # Same value as DATABASE_URL in Amplify (Supabase connection string).
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: |
-          if [ -z "$APP_URL" ]; then echo "::error::Repository secret APP_URL is not set"; exit 1; fi
-          curl -fsS --retry 3 --retry-delay 10 --max-time 30 "${APP_URL%/}/api/keepalive"
+          if [ -z "$DB_URL" ]; then echo "::error::Repository secret SUPABASE_DB_URL is not set"; exit 1; fi
+          # psql rejects Prisma-only query params (pgbouncer, connection_limit...): drop them all.
+          url="${DB_URL%%\?*}?sslmode=require"
+          for i in 1 2 3; do
+            if out=$(psql "$url" -v ON_ERROR_STOP=1 -tAc 'select 1' 2>&1) && [ "$out" = "1" ]; then
+              echo "Database answered: $out"; exit 0
+            fi
+            echo "Attempt $i failed: $out"; sleep 10
+          done
+          echo "::error::Database did not answer SELECT 1"; exit 1
