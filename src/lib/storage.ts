@@ -56,10 +56,23 @@ async function toJpegBuffer(input: string): Promise<Buffer> {
     .toBuffer();
 }
 
+/** Create the public bucket (first upload to a fresh Supabase project). Ignores "already exists". */
+async function ensureBucket(): Promise<void> {
+  const res = await fetch(`${SUPABASE_URL}/storage/v1/bucket`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${SERVICE_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: BUCKET, name: BUCKET, public: true }),
+  });
+  if (!res.ok && res.status !== 409) {
+    const text = await res.text();
+    if (!/already exists|Duplicate/i.test(text)) throw new Error(`storage bucket create failed ${res.status}: ${text}`);
+  }
+}
+
 /** Upload a buffer to the storage bucket and return its public URL. */
 async function uploadBuffer(buffer: Buffer, prefix: string, contentType = 'image/jpeg', ext = 'jpg'): Promise<string> {
   const path = `${prefix}/${Date.now()}-${randomBytes(8).toString('hex')}.${ext}`;
-  const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET}/${path}`, {
+  const put = () => fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET}/${path}`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${SERVICE_KEY}`,
@@ -69,8 +82,13 @@ async function uploadBuffer(buffer: Buffer, prefix: string, contentType = 'image
     },
     body: new Uint8Array(buffer),
   });
+  let res = await put();
   if (!res.ok) {
-    throw new Error(`storage upload failed ${res.status}: ${await res.text()}`);
+    const text = await res.text();
+    if (!/Bucket not found|NoSuchBucket/i.test(text)) throw new Error(`storage upload failed ${res.status}: ${text}`);
+    await ensureBucket();
+    res = await put();
+    if (!res.ok) throw new Error(`storage upload failed ${res.status}: ${await res.text()}`);
   }
   return `${SUPABASE_URL}/storage/v1/object/public/${BUCKET}/${path}`;
 }

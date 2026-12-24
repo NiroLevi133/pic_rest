@@ -35,11 +35,21 @@ function loadDotEnvValue(name) {
   const line = fs.readFileSync(file, 'utf8').split('\n').find((l) => l.startsWith(`${name}=`));
   return line?.slice(name.length + 1).trim().replace(/^"|"$/g, '');
 }
+function deriveDirectUrl(db) {
+  if (!db.includes('pooler.supabase.com:6543')) return db;
+  try {
+    const u = new URL(db);
+    u.port = '5432';
+    // Session-mode connection: drop the transaction-pooler-only params.
+    u.searchParams.delete('pgbouncer');
+    u.searchParams.delete('connection_limit');
+    return u.toString();
+  } catch {
+    return db;
+  }
+}
 if (!process.env.DIRECT_URL) {
-  const db = process.env.DATABASE_URL ?? loadDotEnvValue('DATABASE_URL') ?? '';
-  process.env.DIRECT_URL = db.includes('pooler.supabase.com:6543')
-    ? db.replace(':6543/', ':5432/').replace(/[?&]pgbouncer=true/, '').replace(/\?&/, '?')
-    : db;
+  process.env.DIRECT_URL = deriveDirectUrl(process.env.DATABASE_URL ?? loadDotEnvValue('DATABASE_URL') ?? '');
 }
 
 run('npx prisma generate > /dev/null');
@@ -86,6 +96,18 @@ try {
   // 3. Apply migrations.
   if (pending.length > 0) log(`applying ${pending.length} migration(s): ${pending.join(', ')}`);
   run('npx prisma migrate deploy');
+
+  // 3b. Migrations ran over DIRECT_URL; the app uses DATABASE_URL. If they point at
+  // different databases, the app would silently miss tables — fail the build instead.
+  const appliedNow = new Set(
+    (await prisma.$queryRawUnsafe(`SELECT migration_name FROM "_prisma_migrations" WHERE finished_at IS NOT NULL`)).map((r) => r.migration_name),
+  );
+  const missing = pending.filter((d) => !appliedNow.has(d));
+  if (missing.length > 0) {
+    console.error(`[db-setup] migrations not applied to the app database (DATABASE_URL): ${missing.join(', ')}`);
+    console.error('[db-setup] DIRECT_URL must point at the same database as DATABASE_URL (unset it to derive it automatically)');
+    process.exit(1);
+  }
 
   // 4. Legacy images → gallery (only when legacy data exists).
   const legacyDishes = await prisma.dish.count();
