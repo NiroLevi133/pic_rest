@@ -1,30 +1,33 @@
 name: Supabase keep-alive
 
 # Supabase pauses free-tier projects after ~7 days without activity.
-# Run a real query (SELECT 1) directly against the database every 8 hours.
-# Talks to the DB directly, so it works regardless of the app's deploy state.
+# Every 8 hours, call the site's /api/keepalive, which runs a real query
+# (SELECT 1) against the database. No secret needed.
 on:
   schedule:
     - cron: '17 */8 * * *'
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/supabase-keepalive.yml']
 
 jobs:
   ping:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Ping database
+      - name: Ping database through the site
         env:
-          # Same value as DATABASE_URL in Amplify (Supabase connection string).
-          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          APP_URL: ${{ vars.APP_URL || 'https://main.d6pnokr5pm5z2.amplifyapp.com' }}
         run: |
-          if [ -z "$DB_URL" ]; then echo "::error::Repository secret SUPABASE_DB_URL is not set"; exit 1; fi
-          # psql rejects Prisma-only query params (pgbouncer, connection_limit...): drop them all.
-          url="${DB_URL%%\?*}?sslmode=require"
+          url="${APP_URL%/}/api/keepalive"
           for i in 1 2 3; do
-            if out=$(psql "$url" -v ON_ERROR_STOP=1 -tAc 'select 1' 2>&1) && [ "$out" = "1" ]; then
-              echo "Database answered: $out"; exit 0
+            # No -L: a redirect (e.g. to /login) must count as a failure, not a success.
+            code=$(curl -sS --max-time 30 -o body.txt -w '%{http_code}' "$url" || echo 000)
+            body=$(head -c 300 body.txt 2>/dev/null || true)
+            if [ "$code" = "200" ] && grep -q '"ok":true' body.txt; then
+              echo "Database answered: $body"; exit 0
             fi
-            echo "Attempt $i failed: $out"; sleep 10
+            echo "Attempt $i failed: HTTP $code $body"; sleep 15
           done
-          echo "::error::Database did not answer SELECT 1"; exit 1
+          echo "::error::$url did not return {\"ok\":true}"; exit 1
