@@ -12,6 +12,7 @@ import { GET as quotesGET, POST as quotesPOST } from '@/app/api/quotes/route';
 import { GET as quoteGET, PATCH as quotePATCH } from '@/app/api/quotes/[id]/route';
 import { POST as quoteStatusPOST } from '@/app/api/quotes/[id]/status/route';
 import { POST as quoteSharePOST } from '@/app/api/quotes/[id]/share/route';
+import { POST as quoteDesignPOST } from '@/app/api/quotes/[id]/design/route';
 import { GET as galleryGET } from '@/app/api/gallery/route';
 import { POST as generatePOST } from '@/app/api/studio/generate/route';
 import { GET as jobGET } from '@/app/api/studio/jobs/[id]/route';
@@ -286,6 +287,17 @@ export const TOOLS: Tool[] = [
     run: async (args, ctx) => {
       const id = requireStr(args, 'id');
       return textResult(await call(ctx, quoteSharePOST, { method: 'POST', path: `/api/quotes/${id}/share`, params: { id } }));
+    },
+  },
+  {
+    name: 'design_quote',
+    title: 'הצעת מחיר בתמונה',
+    description: 'Create the designed NIRO BAR quote image (flyer) from a quote — the same locked template as the app\'s "הצעה מעוצבת". Only for quotes with template NIRO_BAR that have all the details needed to send (otherwise the error lists what is missing). Asynchronous: returns a jobId; poll get_generation_jobs until DONE (about 30-90 seconds), then get_image with the imageId to see it. The image is saved in the gallery, linked to the quote and the customer. Binding prices stay in the quote document itself.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'Quote id' } }, required: ['id'] },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    run: async (args, ctx) => {
+      const id = requireStr(args, 'id');
+      return textResult(await call(ctx, quoteDesignPOST, { method: 'POST', path: `/api/quotes/${id}/design`, params: { id } }));
     },
   },
 
