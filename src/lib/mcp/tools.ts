@@ -4,10 +4,17 @@ import { mediaScope } from '@/lib/media-scope';
 import { STYLE_PRESETS, getPreset } from '@/lib/style-presets';
 import { QUOTE_STATUSES } from '@/lib/quotes';
 import { GET as customersGET, POST as customersPOST } from '@/app/api/customers/route';
-import { PATCH as customerPATCH } from '@/app/api/customers/[id]/route';
+import { GET as customerGET, PATCH as customerPATCH } from '@/app/api/customers/[id]/route';
 import { CUSTOMER_STATUSES } from '@/lib/customers';
+import { GET as receiptsGET, POST as receiptsPOST } from '@/app/api/receipts/route';
+import { GET as receiptGET } from '@/app/api/receipts/[id]/route';
+import { POST as receiptCancelPOST } from '@/app/api/receipts/[id]/cancel/route';
+import { POST as receiptSharePOST } from '@/app/api/receipts/[id]/share/route';
+import {
+  PAYMENT_METHODS, MAX_PAYMENT_LINES, isoDate, receiptTotal, validateReceiptDraft,
+  type PaymentMethod, type ReceiptDraft,
+} from '@/lib/receipt-rules';
 
-const CUSTOMER_FIELDS = ['name', 'phone', 'email', 'taxId', 'address', 'notes', 'status'] as const;
 import { GET as quotesGET, POST as quotesPOST } from '@/app/api/quotes/route';
 import { GET as quoteGET, PATCH as quotePATCH } from '@/app/api/quotes/[id]/route';
 import { POST as quoteStatusPOST } from '@/app/api/quotes/[id]/status/route';
@@ -20,6 +27,36 @@ import { GET as dashboardGET } from '@/app/api/dashboard/route';
 import { callRoute, type RouteCall } from './call-route';
 import { textResult, ToolError, type JsonSchema, type ToolDef, type ToolResult } from './protocol';
 import { referenceFromAgent, storedImageAsReference, storedImageForAgent } from './images';
+
+const CUSTOMER_FIELDS = ['name', 'phone', 'email', 'taxId', 'address', 'notes', 'status'] as const;
+
+/** Build the receipt draft from agent input; payer fields default to the customer card. */
+export function receiptDraftFromArgs(args: Record<string, unknown>, customer: Record<string, unknown>): ReceiptDraft {
+  const s = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const p = (args.payer && typeof args.payer === 'object' ? args.payer : {}) as Record<string, unknown>;
+  const pick = (k: string) => (typeof p[k] === 'string' ? s(p[k]) : s(customer[k]));
+  const today = isoDate(new Date());
+  const payments = (Array.isArray(args.payments) ? args.payments : []).map((raw) => {
+    const x = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    return {
+      method: s(x.method) as PaymentMethod,
+      amount: typeof x.amount === 'number' ? x.amount : Number(x.amount),
+      receivedAt: s(x.receivedAt) || today,
+      reference: s(x.reference),
+    };
+  });
+  return {
+    customerId: s(args.customerId),
+    quoteId: s(args.quoteId) || null,
+    payer: {
+      name: pick('name'), taxId: pick('taxId'), address: pick('address'),
+      addressExempt: p.addressExempt === true, phone: pick('phone'), email: pick('email'),
+    },
+    description: s(args.description),
+    payments,
+    notes: s(args.notes),
+  };
+}
 
 export interface McpContext {
   user: SessionUser;
@@ -463,6 +500,154 @@ export const TOOLS: Tool[] = [
       const jobs = await Promise.all(ids.map((id) => jobStatus(ctx, id)));
       const done = jobs.every((j) => j.status === 'DONE' || j.status === 'FAILED' || j.status === 'NOT_FOUND');
       return textResult({ allFinished: done, jobs });
+    },
+  },
+
+  // Receipts
+  {
+    name: 'list_receipts',
+    title: 'רשימת קבלות',
+    description: `List receipts and cancellation documents (newest number first, up to 500) with customer, quote, total (${AGOROT}), status and payment methods. Filters: q (number, customer, description), from/to (payment date yyyy-mm-dd), method, customerId, quoteId.`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        q: { type: 'string' },
+        from: { type: 'string', description: 'yyyy-mm-dd' },
+        to: { type: 'string', description: 'yyyy-mm-dd' },
+        method: { type: 'string', enum: [...PAYMENT_METHODS] },
+        customerId: { type: 'string' },
+        quoteId: { type: 'string' },
+      },
+    },
+    annotations: { readOnlyHint: true },
+    run: async (args, ctx) => textResult(await call(ctx, receiptsGET, {
+      path: '/api/receipts',
+      query: { q: str(args.q), from: str(args.from), to: str(args.to), method: str(args.method), customerId: str(args.customerId), quoteId: str(args.quoteId) },
+    })),
+  },
+  {
+    name: 'get_receipt',
+    title: 'פרטי קבלה',
+    description: `One receipt: number, status (ISSUED / CANCELLED), the frozen document (snapshot: business, payer, payments, description), total (${AGOROT}), linked quote, cancellation document if any, and integrityOk.`,
+    inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+    annotations: { readOnlyHint: true },
+    run: async (args, ctx) => {
+      const id = requireStr(args, 'id');
+      return textResult(await call(ctx, receiptGET, { path: `/api/receipts/${id}`, params: { id } }));
+    },
+  },
+  {
+    name: 'issue_receipt',
+    title: 'הפקת קבלה',
+    description: `Issue a receipt for money received. A receipt is a legal accounting document with a running number: it can NEVER be edited or deleted (only cancelled by a separate cancellation document). ` +
+      `Two steps: first call WITHOUT confirm — nothing is issued, you get a preview (payer, payments, total, quote balance after this payment) and any problems. ` +
+      `Show the preview to the user and ask for explicit approval; only then call again with the same input and confirm: true. ` +
+      `Amounts are ${AGOROT}. payer defaults to the customer card (name, taxId, address, phone, email). If the customer has no address, set payer.addressExempt only when the user says the legal exemption applies. ` +
+      `With quoteId: the quote must be sent (not a draft, not rejected) and the total can't exceed its open balance.`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        customerId: { type: 'string' },
+        quoteId: { type: 'string', description: 'Optional: the quote this payment is for' },
+        description: { type: 'string', description: 'What the money was received for (required)' },
+        payments: {
+          type: 'array', minItems: 1, maxItems: MAX_PAYMENT_LINES,
+          items: {
+            type: 'object',
+            properties: {
+              method: { type: 'string', enum: [...PAYMENT_METHODS] },
+              amount: { type: 'integer', minimum: 1, description: AGOROT },
+              receivedAt: { type: 'string', description: 'yyyy-mm-dd, not in the future; default today' },
+              reference: { type: 'string', description: 'Transfer reference / Bit confirmation (optional)' },
+            },
+            required: ['method', 'amount'],
+          },
+        },
+        payer: {
+          type: 'object',
+          description: 'Optional overrides; missing fields come from the customer card',
+          properties: {
+            name: { type: 'string' }, taxId: { type: 'string' }, address: { type: 'string' },
+            addressExempt: { type: 'boolean' }, phone: { type: 'string' }, email: { type: 'string' },
+          },
+        },
+        notes: { type: 'string' },
+        confirm: { type: 'boolean', description: 'true only after the user approved the preview' },
+      },
+      required: ['customerId', 'description', 'payments'],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    run: async (args, ctx) => {
+      const customerId = requireStr(args, 'customerId');
+      const quoteId = str(args.quoteId);
+      const customer = await call<Record<string, unknown>>(ctx, customerGET, { path: `/api/customers/${customerId}`, params: { id: customerId } });
+      const draft = receiptDraftFromArgs(args, customer);
+      const total = receiptTotal(draft.payments);
+
+      if (args.confirm !== true) {
+        const fieldErrors = validateReceiptDraft(draft);
+        const problems = Object.entries(fieldErrors).map(([k, v]) => `${k}: ${v}`);
+        let quote: Record<string, unknown> | undefined;
+        if (quoteId) {
+          const q = await call<{ number: number; version: number; status: string; totals: { total: number }; paid: number; balance: number }>(
+            ctx, quoteGET, { path: `/api/quotes/${quoteId}`, params: { id: quoteId } },
+          );
+          if (q.status === 'DRAFT') problems.push('quoteId: אי אפשר לרשום תשלום על טיוטה — שלח קודם את ההצעה');
+          if (q.status === 'REJECTED') problems.push('quoteId: ההצעה סומנה כנדחתה');
+          if (total > q.balance) problems.push(`payments: הסכום גבוה מהיתרה לתשלום בהצעה (${q.balance} אגורות)`);
+          quote = { number: q.number, version: q.version, status: q.status, total: q.totals.total, paidBefore: q.paid, balanceBefore: q.balance, balanceAfter: Math.max(q.balance - total, 0) };
+        }
+        return textResult({
+          preview: true,
+          issued: false,
+          message: problems.length
+            ? 'Not issued. Fix the problems below, then preview again.'
+            : 'Not issued yet. Show this to the user; after explicit approval call issue_receipt again with the same input and confirm: true.',
+          problems,
+          receipt: { customer: customer.name, payer: draft.payer, description: draft.description, payments: draft.payments, total, notes: draft.notes },
+          quote,
+        });
+      }
+
+      return textResult(await call(ctx, receiptsPOST, { method: 'POST', path: '/api/receipts', body: { ...draft, quoteId: quoteId ?? null } }));
+    },
+  },
+  {
+    name: 'cancel_receipt',
+    title: 'ביטול קבלה',
+    description: 'Cancel an issued receipt by issuing a cancellation document (the original stays, marked CANCELLED; this can\'t be undone). Two steps like issue_receipt: without confirm you get what will happen; call again with confirm: true only after the user explicitly approved. A reason is required.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: { type: 'string' }, reason: { type: 'string' }, confirm: { type: 'boolean' } },
+      required: ['id', 'reason'],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
+    run: async (args, ctx) => {
+      const id = requireStr(args, 'id');
+      const reason = requireStr(args, 'reason');
+      if (args.confirm !== true) {
+        const r = await call<{ number: number; type: string; status: string; total: number; customer: { name: string } }>(ctx, receiptGET, { path: `/api/receipts/${id}`, params: { id } });
+        return textResult({
+          preview: true,
+          cancelled: false,
+          message: r.status !== 'ISSUED' || r.type !== 'RECEIPT'
+            ? `This document can't be cancelled (type ${r.type}, status ${r.status}).`
+            : 'Not cancelled yet. Show this to the user; after explicit approval call cancel_receipt again with confirm: true.',
+          receipt: { number: r.number, customer: r.customer.name, total: r.total, status: r.status },
+          reason,
+        });
+      }
+      return textResult(await call(ctx, receiptCancelPOST, { method: 'POST', path: `/api/receipts/${id}/cancel`, params: { id }, body: { reason } }));
+    },
+  },
+  {
+    name: 'share_receipt',
+    title: 'קישור לשיתוף קבלה',
+    description: 'Get the link to the receipt document and a ready WhatsApp link to the customer. Does not send anything by itself.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+    run: async (args, ctx) => {
+      const id = requireStr(args, 'id');
+      return textResult(await call(ctx, receiptSharePOST, { method: 'POST', path: `/api/receipts/${id}/share`, params: { id } }));
     },
   },
 

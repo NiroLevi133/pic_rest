@@ -85,6 +85,7 @@ claude mcp add --transport http pic-rest https://<האתר>/api/mcp --header "Au
 | תחום | כלים |
 |---|---|
 | הצעות מחיר | `search_customers`, `create_customer`, `update_customer`, `list_quotes`, `get_quote`, `create_quote`, `update_quote` (טיוטות בלבד), `set_quote_status`, `share_quote`, `design_quote` (הצעה בתמונה, תבנית NIRO BAR) |
+| קבלות | `list_receipts`, `get_receipt`, `issue_receipt` (תצוגה מקדימה, ורק עם `confirm: true` מופקת), `cancel_receipt` (מסמך ביטול, גם כן עם אישור), `share_receipt` |
 | תמונות | `list_images`, `get_image` |
 | גנרוט | `list_styles`, `generate_image` (בודד), `generate_images_batch` (מרובה, עד 10), `get_generation_jobs` |
 | נתונים | `get_dashboard` |
